@@ -33,7 +33,11 @@ body{
     linear-gradient(90deg, var(--grid) 1px, transparent 1px);
   background-size:26px 26px;
 }
-.wrap{max-width:560px;margin:0 auto;padding:14px 14px 44px}
+html{-webkit-text-size-adjust:100%}
+body{overflow-x:hidden}
+.wrap{max-width:640px;margin:0 auto;padding:14px 14px 44px}
+img,svg{max-width:100%}
+h1,h2,p,li,.bubble,.sys,.warn{overflow-wrap:break-word}
 :focus-visible{outline:3px solid var(--mustard);outline-offset:2px;border-radius:4px}
 header{display:flex;align-items:center;justify-content:space-between;padding:8px 2px 16px}
 .logo{display:flex;align-items:center;gap:11px;font-weight:700;font-size:19px;letter-spacing:.2px}
@@ -53,7 +57,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:8px
   color:var(--brick);font-weight:700;font-size:13px;padding:4px 10px;border-radius:4px;
   letter-spacing:.6px;margin-bottom:14px;background:var(--sheet2);
 }
-h1{font-size:34px;line-height:1.28;text-align:left;font-weight:700}
+h1{font-size:clamp(29px,6vw,38px);line-height:1.28;text-align:left;font-weight:700}
 h1 .hl{background:linear-gradient(transparent 62%, rgba(227,167,47,.55) 62%);padding:0 2px}
 .tagline{text-align:left;color:var(--muted);margin:12px 0 4px;font-size:16.5px;line-height:1.65;max-width:42ch}
 .online{text-align:left;margin:16px 0 4px;font-size:15.5px}
@@ -149,8 +153,28 @@ select{
 @media (prefers-reduced-motion: reduce){.spinner{animation-duration:2.4s}.btn{transition:none}}
 .center{text-align:center}
 .center h2.screen,.center .sub,.center .online{text-align:center}
-.chat-card{padding:0;overflow:hidden;display:flex;flex-direction:column;height:min(78dvh,760px)}
-.chat-head{display:flex;align-items:center;gap:11px;padding:13px 15px;border-bottom:2px solid var(--line-strong);background:var(--sheet2)}
+/* ---- Chat: full-viewport app layout ----
+   The chat view takes over the whole screen. Header pinned at top,
+   composer pinned at bottom, only the message list scrolls. The page
+   itself never scrolls while chatting, so the message box is always
+   visible without scrolling up and down. --app-height is kept in sync
+   with the visual viewport in JS so the composer rides above the
+   mobile keyboard. */
+body.chat-open{overflow:hidden;position:fixed;inset:0;width:100%}
+body.chat-open .wrap{padding:0;max-width:none}
+body.chat-open header{display:none}
+#view-chat{position:relative}
+body.chat-open #view-chat.active{
+  position:fixed;inset:0;z-index:10;
+  height:100vh;height:100dvh;height:var(--app-height,100dvh);
+  display:flex;justify-content:center;
+}
+.chat-card{
+  padding:0;overflow:hidden;display:flex;flex-direction:column;
+  width:100%;height:100%;border:none;border-radius:0;box-shadow:none;
+}
+#view-chat footer{display:none}
+.chat-head{flex:none;display:flex;align-items:center;gap:11px;padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top));border-bottom:2px solid var(--line-strong);background:var(--sheet2)}
 .chat-head .mark{width:38px;height:38px;flex:none;background:var(--sheet);border:2px solid var(--line-strong);border-radius:8px 12px 8px 3px;display:grid;place-items:center;transform:rotate(-2deg)}
 .chat-head .mark svg{width:27px;height:27px}
 .avatar{
@@ -174,7 +198,9 @@ select{
 .menu-pop button:hover{background:var(--sheet2)}
 .menu-pop button.danger{color:var(--brick);font-weight:600}
 .messages{
-  flex:1;overflow-y:auto;padding:16px 14px;background-color:var(--paper);
+  flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  padding:16px 14px;background-color:var(--paper);
   background-image:
     linear-gradient(var(--grid) 1px, transparent 1px),
     linear-gradient(90deg, var(--grid) 1px, transparent 1px);
@@ -182,8 +208,20 @@ select{
 }
 .sys{text-align:center;color:var(--muted);font-size:13.5px;margin:10px 22px;line-height:1.65}
 .warn{background:var(--warn-bg);color:var(--warn-ink);border:1.5px dashed var(--warn-ink);border-radius:6px 14px 6px 14px;padding:11px 14px;margin:10px 4px;font-size:14.5px;line-height:1.6;text-align:center}
-.typing{color:var(--muted);font-size:13.5px;padding:4px 16px;min-height:24px;background:var(--sheet)}
-.composer{display:flex;gap:9px;padding:12px;border-top:2px solid var(--line-strong);background:var(--sheet);align-items:flex-end}
+.typing{flex:none;color:var(--muted);font-size:13.5px;padding:4px 16px;min-height:24px;background:var(--sheet)}
+.jump-btn{
+  position:absolute;left:50%;transform:translateX(-50%);bottom:96px;z-index:6;
+  border:2px solid var(--line-strong);cursor:pointer;border-radius:999px;
+  padding:9px 16px;min-height:44px;background:var(--mustard);color:#2b2118;
+  font:inherit;font-weight:700;font-size:14.5px;box-shadow:3px 3px 0 rgba(43,33,24,.25);
+  display:none;
+}
+.jump-btn.show{display:block}
+.composer{
+  flex:none;display:flex;gap:9px;align-items:flex-end;
+  padding:10px 12px;padding-bottom:calc(10px + env(safe-area-inset-bottom));
+  border-top:2px solid var(--line-strong);background:var(--sheet);
+}
 .next-btn{
   flex:none;border:2px solid var(--line-strong);cursor:pointer;border-radius:6px 14px 6px 14px;
   padding:13px 16px;min-height:48px;background:var(--navy);color:#fff8ec;
@@ -191,9 +229,9 @@ select{
 }
 body.dark .next-btn{background:var(--sheet2);color:var(--ink)}
 .composer textarea{
-  flex:1;resize:none;border:2px solid var(--line-strong);border-radius:6px 16px 6px 16px;
-  padding:12px 14px;font:inherit;font-size:16.5px;background:var(--sheet);color:var(--ink);
-  max-height:110px;line-height:1.45;min-height:48px;
+  flex:1;min-width:0;resize:none;border:2px solid var(--line-strong);border-radius:6px 16px 6px 16px;
+  padding:12px 14px;font:inherit;font-size:16px;background:var(--sheet);color:var(--ink);
+  max-height:120px;overflow-y:auto;line-height:1.45;min-height:48px;
 }
 .send-btn{flex:none;width:48px;height:48px;border-radius:8px 14px 8px 3px;border:2px solid var(--line-strong);cursor:pointer;background:var(--brick);color:#fff8ec;display:grid;place-items:center;box-shadow:3px 3px 0 rgba(43,33,24,.22)}
 body.dark .send-btn{background:var(--mustard);color:#1d130c}
@@ -209,7 +247,38 @@ body.dark .send-btn{background:var(--mustard);color:#1d130c}
 .report-reasons{display:grid;gap:10px;margin:10px 0 18px}
 .report-reasons label{display:flex;gap:12px;align-items:center;border:2px solid var(--line);border-radius:6px 14px 6px 14px;padding:13px 14px;min-height:50px;cursor:pointer;font-size:15.5px;background:var(--sheet)}
 .report-reasons input{width:20px;height:20px;accent-color:var(--brick)}
-@media (max-width:420px){h1{font-size:29px}.card{padding:22px 17px}.wrap{padding:10px 10px 40px}}
+/* Phone: tighter spacing, composer controls stay reachable */
+@media (max-width:420px){
+  .card{padding:22px 17px}.wrap{padding:10px 10px 40px}
+  .bubble{max-width:88%}
+  .next-btn{padding:12px 12px;font-size:14.5px}
+  .composer{gap:7px;padding-left:9px;padding-right:9px}
+  .chat-head{gap:8px;padding-left:10px;padding-right:10px}
+  .chat-head .mark{display:none}
+  .logo{font-size:17px}
+  .logo .mark{width:40px;height:40px}
+  .sheet{padding:22px 17px 30px}
+}
+@media (max-width:340px){
+  .next-btn{padding:12px 9px;font-size:13.5px}
+  .send-btn{width:44px;height:44px}
+  .avatar{width:38px;height:38px}
+}
+/* PC / tablet: comfortable column, chat card framed like a notebook page */
+@media (min-width:768px){
+  .wrap{padding-top:22px}
+  .card{padding:32px 34px}
+  .bubble{max-width:72%}
+  body.chat-open #view-chat.active{padding:18px}
+  .chat-card{
+    max-width:760px;border:2px solid var(--line-strong);
+    border-radius:8px 24px 8px 24px;box-shadow:var(--shadow);
+  }
+  .sheet-back{align-items:center}
+  .sheet{border-bottom:2px solid var(--line-strong);border-radius:10px 26px 10px 26px;margin:18px}
+  .messages{padding:20px 22px}
+  .composer{padding-left:16px;padding-right:16px}
+}
 </style>
 </head>
 <body>
@@ -352,6 +421,7 @@ body.dark .send-btn{background:var(--mustard);color:#1d130c}
         </div>
       </div>
       <div class="messages" id="messages"></div>
+      <button class="jump-btn" id="jumpBtn" type="button">নতুন মেসেজ ↓</button>
       <div class="typing" id="typingLine"></div>
       <div class="composer">
         <button class="next-btn" id="nextBtn">পরের জন</button>
@@ -410,8 +480,27 @@ $("darkToggle").onclick = () => {
 function show(view) {
   document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
   $("view-" + view).classList.add("active");
-  window.scrollTo(0, 0);
+  // Chat is a full-screen app view: lock page scroll so only the
+  // message list moves and the composer stays pinned at the bottom.
+  document.body.classList.toggle("chat-open", view === "chat");
+  if (view !== "chat") window.scrollTo(0, 0);
+  else requestAnimationFrame(() => scrollMessages(true));
 }
+
+// Keep the chat exactly as tall as the visible area, so the composer
+// rides above the mobile keyboard instead of hiding behind it.
+function syncAppHeight() {
+  const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  document.documentElement.style.setProperty("--app-height", h + "px");
+}
+syncAppHeight();
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", () => {
+    syncAppHeight();
+    if (document.body.classList.contains("chat-open")) scrollMessages(true);
+  });
+}
+window.addEventListener("orientationchange", () => setTimeout(syncAppHeight, 250));
 document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => show(b.dataset.go));
 $("startBtn").onclick = () => show("entry");
 $("toRulesBtn").onclick = () => {
@@ -512,24 +601,48 @@ function connect() {
 }
 function send(obj) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj)); }
 
+// Only the message list scrolls. Follow new messages when the reader is
+// already near the bottom; if they scrolled up to read, offer a jump
+// button instead of yanking the list away from them.
+function nearBottom() {
+  const m = $("messages");
+  return m.scrollHeight - m.scrollTop - m.clientHeight < 140;
+}
+function scrollMessages(force) {
+  const m = $("messages");
+  if (force || nearBottom()) {
+    m.scrollTop = m.scrollHeight;
+    $("jumpBtn").classList.remove("show");
+  } else {
+    $("jumpBtn").classList.add("show");
+  }
+}
+$("messages").addEventListener("scroll", () => {
+  if (nearBottom()) $("jumpBtn").classList.remove("show");
+});
+$("jumpBtn").onclick = () => scrollMessages(true);
+$("input").addEventListener("focus", () => setTimeout(() => scrollMessages(true), 300));
+
 function addBubble(text, who) {
+  const stick = who === "me" || nearBottom();
   const div = document.createElement("div");
   div.className = "bubble " + who;
   div.textContent = text;
   $("messages").appendChild(div);
-  $("messages").scrollTop = $("messages").scrollHeight;
+  scrollMessages(stick);
 }
 function addSys(text) {
+  const stick = nearBottom();
   const div = document.createElement("div");
   div.className = "sys"; div.textContent = text;
   $("messages").appendChild(div);
-  $("messages").scrollTop = $("messages").scrollHeight;
+  scrollMessages(stick);
 }
 function addWarn(text) {
   const div = document.createElement("div");
   div.className = "warn"; div.textContent = text;
   $("messages").appendChild(div);
-  $("messages").scrollTop = $("messages").scrollHeight;
+  scrollMessages(true);
 }
 
 function startSearchingUI() {
@@ -638,12 +751,17 @@ function sendMessage() {
   send({ type: "typing", typing: false });
 }
 $("sendBtn").onclick = sendMessage;
+// Desktop: Enter sends, Shift+Enter makes a new line. On touch phones
+// Enter stays a newline so a message never sends by accident; the send
+// button is right there.
+const touchFirst = window.matchMedia("(pointer: coarse)").matches;
 $("input").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  if (e.key === "Enter" && !e.shiftKey && !touchFirst) { e.preventDefault(); sendMessage(); }
 });
 $("input").addEventListener("input", (e) => {
   e.target.style.height = "auto";
-  e.target.style.height = Math.min(e.target.scrollHeight, 110) + "px";
+  e.target.style.height = Math.min(e.target.scrollHeight, 120) + "px";
+  scrollMessages(false);
   if (!inChat) return;
   send({ type: "typing", typing: true });
   clearTimeout(typingTimer);
