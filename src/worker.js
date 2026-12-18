@@ -83,7 +83,12 @@ export class Lobby {
     const url = new URL(request.url);
     if (url.pathname === "/api/stats") {
       return Response.json(this.counts(), {
-        headers: { "cache-control": "no-store" },
+        headers: {
+          "cache-control": "no-store",
+          // The public page is on dpi-get-together.pages.dev; counts are
+          // public numbers, safe to read cross-origin.
+          "access-control-allow-origin": "*",
+        },
       });
     }
     // Report review for the owner only. Disabled unless the ADMIN_KEY

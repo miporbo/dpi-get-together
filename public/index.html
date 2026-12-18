@@ -421,10 +421,17 @@ $("toRulesBtn").onclick = () => {
 };
 $("agreeBox").onchange = (e) => { $("joinBtn").disabled = !e.target.checked; };
 
+// The short public address is dpi-get-together.pages.dev (Cloudflare Pages);
+// the matching server lives on workers.dev. Same-origin when served by the
+// Worker itself, cross-origin when served from Pages.
+const API_BASE = location.hostname.endsWith(".pages.dev")
+  ? "https://dpi-get-together.miporbo.workers.dev"
+  : "";
+
 // Real online count from the server (never a made-up number).
 async function refreshCount() {
   try {
-    const r = await fetch("/api/stats", { cache: "no-store" });
+    const r = await fetch(API_BASE + "/api/stats", { cache: "no-store" });
     if (!r.ok) return;
     const data = await r.json();
     $("onlineCount").textContent = data.online;
@@ -490,7 +497,8 @@ function connect() {
   return new Promise((resolve, reject) => {
     if (ws && ws.readyState === WebSocket.OPEN) return resolve(ws);
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    ws = new WebSocket(proto + "//" + location.host + "/ws");
+    const wsHost = API_BASE ? new URL(API_BASE).host : location.host;
+    ws = new WebSocket(proto + "//" + wsHost + "/ws");
     ws.onopen = () => resolve(ws);
     ws.onerror = () => reject(new Error("connect failed"));
     ws.onmessage = (ev) => { try { onServer(JSON.parse(ev.data)); } catch {} };
