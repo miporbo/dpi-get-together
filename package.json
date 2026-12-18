@@ -1,0 +1,1 @@
+{"description":"DPI Get Together — anonymous adda with an unknown fellow student of Dhaka Polytechnic Institute. Cloudflare Worker + Durable Object, free plan.","devDependencies":{"wrangler":"^4.0.0"},"name":"dpi-get-together","private":true,"scripts":{"deploy":"wrangler deploy","dev":"wrangler dev","test":"node test/harness.mjs"},"type":"module","version":"1.0.0"}

@@ -1,0 +1,221 @@
+// Local harness: simulates Cloudflare's Durable Object socket/storage APIs
+// in plain Node and drives several fake students through the real Lobby code.
+// Run: node test/harness.mjs
+import { Lobby } from "../src/worker.js";
+import { checkMessage } from "../src/filter.js";
+
+let passed = 0, failed = 0;
+function check(name, cond) {
+  if (cond) { passed++; console.log("PASS", name); }
+  else { failed++; console.log("FAIL", name); }
+}
+
+class MockSocket {
+  constructor() { this.inbox = []; this.attachment = null; this.tags = []; this.closed = false; }
+  send(data) { this.inbox.push(JSON.parse(data)); }
+  serializeAttachment(v) { this.attachment = structuredClone(v); }
+  deserializeAttachment() { return this.attachment ? structuredClone(this.attachment) : null; }
+  close() { this.closed = true; }
+  last(type) { return [...this.inbox].reverse().find((m) => m.type === type); }
+  has(type) { return this.inbox.some((m) => m.type === type); }
+  clear() { this.inbox = []; }
+}
+
+class MockStorage {
+  constructor() { this.map = new Map(); }
+  async get(k) { return this.map.get(k); }
+  async put(k, v) { this.map.set(k, v); }
+  async delete(k) { this.map.delete(k); }
+  async list(opts = {}) {
+    const entries = [...this.map.entries()].filter(([k]) => !opts.prefix || k.startsWith(opts.prefix));
+    return new Map(entries);
+  }
+  async setAlarm() {}
+}
+
+class MockCtx {
+  constructor() { this.sockets = []; this.storage = new MockStorage(); }
+  acceptWebSocket(ws, tags) { ws.tags = tags; this.sockets.push(ws); }
+  getWebSockets() { return this.sockets.filter((s) => !s.closed); }
+}
+
+function makeLobby() {
+  const ctx = new MockCtx();
+  return { ctx, lobby: new Lobby(ctx, {}) };
+}
+function connect(lobby, hash) {
+  const ws = new MockSocket();
+  lobby.handleConnect(ws, hash);
+  return ws;
+}
+const say = (lobby, ws, obj) => lobby.webSocketMessage(ws, JSON.stringify(obj));
+const join = (lobby, ws, department, semester) =>
+  say(lobby, ws, { type: "join", department, semester, rulesAgreed: true });
+
+// ---------- filter unit checks ----------
+check("filter: plain Bangla ok", checkMessage("ক্যান্টিনের চা কেমন?").ok);
+check("filter: phone English digits blocked", checkMessage("amar number 01712345678").reason === "phone");
+check("filter: phone Bangla digits blocked", checkMessage("নম্বর ০১৭১২৩৪৫৬৭৮").reason === "phone");
+check("filter: spaced phone blocked", checkMessage("0 1 7 1 2 3 4 5 6 7 8").reason === "phone");
+check("filter: dashed phone blocked", checkMessage("01712-345-678").reason === "phone");
+check("filter: link blocked", checkMessage("dekho https://example.com").reason === "link");
+check("filter: bare domain blocked", checkMessage("facebook.com/amarid").reason === "link");
+check("filter: email blocked", checkMessage("mail me a@b.com").reason === "link");
+check("filter: handle blocked", checkMessage("amar id @porbo123").reason === "contact");
+check("filter: whatsapp ask blocked", checkMessage("whatsapp number dao").reason === "contact");
+check("filter: abuse blocked", checkMessage("tui ekta khanki").reason === "abuse");
+check("filter: semester talk ok", checkMessage("3rd semester e lab onek chap").ok);
+
+// ---------- matching + relay ----------
+{
+  const { lobby } = makeLobby();
+  const a = connect(lobby, "hash-a");
+  const b = connect(lobby, "hash-b");
+  await join(lobby, a, "computer", 3);
+  check("match: first student waits", a.has("searching"));
+  await join(lobby, b, "electrical", 5);
+  check("match: A matched", a.has("matched"));
+  check("match: B matched", b.has("matched"));
+  check("match: A sees partner dept/sem only",
+    a.last("matched").partner.department === "electrical" &&
+    a.last("matched").partner.semester === 5 &&
+    Object.keys(a.last("matched").partner).length === 2);
+  check("match: real online count is 2", a.last("matched").online === 2);
+
+  b.clear();
+  await say(lobby, a, { type: "message", text: "হাই! কোন ডিপার্টমেন্ট?" });
+  check("relay: B received A's message", b.last("message")?.text === "হাই! কোন ডিপার্টমেন্ট?");
+  check("relay: A got sent ack", a.has("sent"));
+
+  await say(lobby, a, { type: "typing", typing: true });
+  check("typing: B sees typing", b.last("typing")?.typing === true);
+
+  // filter inside chat
+  b.clear(); a.clear();
+  await say(lobby, a, { type: "message", text: "amar number 01712345678" });
+  check("filter in chat: warning to sender", a.has("warning"));
+  check("filter in chat: not delivered", !b.has("message"));
+
+  // invalid join rejected
+  const c = connect(lobby, "hash-c");
+  await say(lobby, c, { type: "join", department: " Hogwarts ", semester: 99, rulesAgreed: true });
+  check("validation: bad department/semester rejected", c.has("error"));
+  const d = connect(lobby, "hash-d");
+  await say(lobby, d, { type: "join", department: "civil", semester: 2, rulesAgreed: false });
+  check("validation: rules must be agreed", d.has("error"));
+}
+
+// ---------- next / rematch avoidance ----------
+{
+  const { lobby } = makeLobby();
+  const a = connect(lobby, "hash-a");
+  const b = connect(lobby, "hash-b");
+  const c = connect(lobby, "hash-c");
+  await join(lobby, a, "computer", 3);
+  await join(lobby, b, "civil", 2);       // a-b matched
+  await join(lobby, c, "food", 4);        // c waits
+  a.clear(); b.clear(); c.clear();
+  await say(lobby, a, { type: "next" });  // a should pair with c, not b again
+  check("next: A re-matched with waiting C", a.last("matched")?.partner.department === "food");
+  check("next: B told partner left", b.has("partner_left"));
+  check("next: C matched with A", c.last("matched")?.partner.department === "computer");
+}
+
+// ---------- report + snapshot + block ----------
+{
+  const { ctx, lobby } = makeLobby();
+  const a = connect(lobby, "hash-a");
+  const b = connect(lobby, "hash-b");
+  await join(lobby, a, "computer", 3);
+  await join(lobby, b, "mechanical", 6);
+  await say(lobby, b, { type: "message", text: "tumi kothay thako?" });
+  a.clear(); b.clear();
+  await say(lobby, a, { type: "report", reason: "personal" });
+  check("report: reporter confirmed", a.has("reported"));
+  check("report: partner told chat ended", b.has("partner_left"));
+  const reports = [...ctx.storage.map.entries()].filter(([k]) => k.startsWith("report:"));
+  check("report: snapshot stored with expiry",
+    reports.length === 1 && reports[0][1].messages.length === 1 && reports[0][1].expiresAt > Date.now());
+  check("report: snapshot has no names/ids of people",
+    !JSON.stringify(reports[0][1]).includes("hash-"));
+  // reporter and reported must never re-match
+  a.clear(); b.clear();
+  await join(lobby, a, "computer", 3);
+  await join(lobby, b, "mechanical", 6);
+  check("report: no rematch after report", !a.has("matched") && !b.has("matched"));
+}
+
+// ---------- block ----------
+{
+  const { lobby } = makeLobby();
+  const a = connect(lobby, "hash-a");
+  const b = connect(lobby, "hash-b");
+  const c = connect(lobby, "hash-c");
+  await join(lobby, a, "computer", 3);
+  await join(lobby, b, "civil", 2);
+  await join(lobby, c, "food", 4);
+  a.clear();
+  await say(lobby, a, { type: "block" }); // blocks b, then searches -> pairs c
+  check("block: blocker confirmed", a.has("blocked"));
+  check("block: blocker moves to next student", a.last("matched")?.partner.department === "food");
+}
+
+// ---------- disconnect ----------
+{
+  const { lobby } = makeLobby();
+  const a = connect(lobby, "hash-a");
+  const b = connect(lobby, "hash-b");
+  await join(lobby, a, "computer", 3);
+  await join(lobby, b, "civil", 2);
+  b.clear();
+  a.closed = true;
+  await lobby.webSocketClose(a);
+  check("disconnect: partner notified", b.has("partner_left"));
+  check("disconnect: online count drops", lobby.counts().online === 0);
+}
+
+// ---------- repeat reports -> temporary ban ----------
+{
+  const { lobby } = makeLobby();
+  const bad = connect(lobby, "hash-bad");
+  for (let i = 0; i < 3; i++) {
+    const reporter = connect(lobby, "hash-reporter-" + i);
+    await join(lobby, bad, "power", 7);
+    await join(lobby, reporter, "computer", 1);
+    await say(lobby, reporter, { type: "report", reason: "abuse" });
+    reporter.closed = true;
+    await lobby.webSocketClose(reporter);
+  }
+  bad.clear();
+  await join(lobby, bad, "power", 7);
+  check("ban: 3 reports -> temporary ban on next join", bad.has("banned"));
+}
+
+// ---------- alarm cleanup ----------
+{
+  const { ctx, lobby } = makeLobby();
+  await ctx.storage.put("report:old", { expiresAt: Date.now() - 1000 });
+  await ctx.storage.put("report:new", { expiresAt: Date.now() + 100000 });
+  await lobby.alarm();
+  check("alarm: expired report deleted, fresh kept",
+    !ctx.storage.map.has("report:old") && ctx.storage.map.has("report:new"));
+}
+
+// ---------- admin report review ----------
+{
+  const ctx = new MockCtx();
+  const lobby = new Lobby(ctx, { ADMIN_KEY: "test-secret" });
+  await ctx.storage.put("report:1", { reason: "abuse", createdAt: 1, expiresAt: Date.now() + 100000, messages: [] });
+  const noKey = await lobby.fetch(new Request("https://x.test/api/admin/reports"));
+  check("admin: no key -> 404", noKey.status === 404);
+  const withKey = await lobby.fetch(new Request("https://x.test/api/admin/reports", {
+    headers: { "x-admin-key": "test-secret" },
+  }));
+  const body = await withKey.json();
+  check("admin: correct key lists reports", withKey.status === 200 && body.reports.length === 1);
+  const stats = await lobby.fetch(new Request("https://x.test/api/stats"));
+  check("stats: real counts endpoint", (await stats.json()).online === 0);
+}
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

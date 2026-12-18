@@ -1,0 +1,27 @@
+{
+  // DPI Get Together — Cloudflare Worker + Durable Object (free plan).
+  "name": "dpi-get-together",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+
+  // Static frontend in ./public, served by the same Worker.
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+
+  // One global Lobby object pairs waiting students.
+  "durable_objects": {
+    "bindings": [
+      { "name": "LOBBY", "class_name": "Lobby" }
+    ]
+  },
+
+  // SQLite-backed Durable Object: required on the Workers Free plan.
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Lobby"] }
+  ],
+
+  "observability": { "enabled": true }
+}
