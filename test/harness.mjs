@@ -217,5 +217,81 @@ check("filter: semester talk ok", checkMessage("3rd semester e lab onek chap").o
   check("stats: real counts endpoint", (await stats.json()).online === 0);
 }
 
+// ---------- reply (quote) + reactions ----------
+{
+  const { ctx, lobby } = makeLobby();
+  const a = connect(lobby, "hash-a");
+  const b = connect(lobby, "hash-b");
+  await join(lobby, a, "computer", 3);
+  await join(lobby, b, "electrical", 5);
+  a.clear(); b.clear();
+
+  await say(lobby, a, { type: "message", text: "ক্যান্টিনের চা কেমন আজ?" });
+  const firstId = b.last("message")?.id;
+  check("reply: server assigns message id", typeof firstId === "string" && firstId.length > 0);
+  check("reply: sender ack carries same id", a.last("sent")?.id === firstId);
+
+  // B replies to A's message
+  a.clear(); b.clear();
+  await say(lobby, b, { type: "message", text: "ভালোই, লাইনটা লম্বা ছিল", replyTo: firstId });
+  const relayed = a.last("message");
+  check("reply: quote relayed with original text",
+    relayed?.quote?.text === "ক্যান্টিনের চা কেমন আজ?" && relayed?.quote?.id === firstId);
+  check("reply: quote labelled own for original sender", relayed?.quote?.fromSelf === true);
+  check("reply: quote labelled partner for replier", b.last("sent")?.quote?.fromSelf === false);
+  const replyId = relayed?.id;
+
+  // Invalid replyTo is rejected, not delivered
+  a.clear(); b.clear();
+  await say(lobby, b, { type: "message", text: "হ্যালো", replyTo: "no-such-id" });
+  check("reply: invalid replyTo warns sender", b.has("warning"));
+  check("reply: invalid replyTo not delivered", !a.has("message"));
+
+  // Client cannot inject arbitrary quoted text past the filter:
+  // only an id is accepted, quote text always comes from the server.
+  a.clear(); b.clear();
+  await say(lobby, b, {
+    type: "message", text: "দেখো এটা", replyTo: firstId,
+    quote: { text: "amar number 01712345678" },
+  });
+  check("reply: injected quote text ignored, server quote used",
+    a.last("message")?.quote?.text === "ক্যান্টিনের চা কেমন আজ?");
+  // Reply text itself is filtered like a normal message
+  a.clear(); b.clear();
+  await say(lobby, b, { type: "message", text: "amar number 01712345678", replyTo: firstId });
+  check("reply: reply text filtered", b.has("warning") && !a.has("message"));
+
+  // Reactions: add, change, remove, both sides notified
+  a.clear(); b.clear();
+  await say(lobby, b, { type: "react", messageId: firstId, reaction: "❤️" });
+  check("react: partner sees reaction", a.last("reaction")?.reaction === "❤️" && a.last("reaction")?.fromSelf === false);
+  check("react: actor sees own reaction", b.last("reaction")?.reaction === "❤️" && b.last("reaction")?.fromSelf === true);
+  await say(lobby, b, { type: "react", messageId: firstId, reaction: "😂" });
+  check("react: choosing another replaces", a.last("reaction")?.reaction === "😂");
+  await say(lobby, b, { type: "react", messageId: firstId, reaction: "😂" });
+  check("react: same again removes", a.last("reaction")?.reaction === null);
+  // Both users can react to the same message independently
+  await say(lobby, a, { type: "react", messageId: replyId, reaction: "👍" });
+  await say(lobby, b, { type: "react", messageId: replyId, reaction: "👍" });
+  check("react: both sides independent", b.last("reaction")?.fromSelf === true && b.last("reaction")?.reaction === "👍");
+
+  // Invalid reaction / unknown message ignored
+  a.clear(); b.clear();
+  await say(lobby, b, { type: "react", messageId: firstId, reaction: "🔥" });
+  check("react: reaction outside allowed set ignored", !a.has("reaction") && !b.has("reaction"));
+  await say(lobby, b, { type: "react", messageId: "no-such-id", reaction: "❤️" });
+  check("react: unknown message ignored", !a.has("reaction") && !b.has("reaction"));
+
+  // Report snapshot keeps quote + reactions, no session ids
+  await say(lobby, a, { type: "report", reason: "other" });
+  const reports = [...ctx.storage.map.entries()].filter(([k]) => k.startsWith("report:"));
+  const snap = reports[0][1];
+  check("report: snapshot has quote context",
+    snap.messages.some((m) => m.quote?.text === "ক্যান্টিনের চা কেমন আজ?"));
+  check("report: snapshot has reactions, no identity",
+    snap.messages.some((m) => m.reactions.includes("👍")) &&
+    !JSON.stringify(snap).includes("hash-"));
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

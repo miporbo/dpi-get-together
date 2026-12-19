@@ -27,6 +27,15 @@ const BLOCK_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;  // 30 days
 const REPORTS_BEFORE_BAN = 3;
 const BAN_MS = 24 * 60 * 60 * 1000;   // 24 hours
 const ABUSE_STRIKES_BEFORE_BAN = 3;
+// Replies + reactions. The server assigns every message an id and keeps a
+// short in-memory tail per chat, so a quote is always looked up by id from
+// a real, already-filtered message — a client can never inject its own
+// quoted text past the safety filter.
+const RECENT_MESSAGES_KEPT = 100;     // per chat, in memory only
+const QUOTE_MAX_LENGTH = 120;
+export const ALLOWED_REACTIONS = ["❤️", "😂", "👍", "😮", "😢"];
+const REACTION_RATE_COUNT = 30;       // reactions…
+const REACTION_RATE_WINDOW_MS = 10_000; // …per 10 seconds
 
 function send(ws, obj) {
   try { ws.send(JSON.stringify(obj)); } catch { /* socket already gone */ }
@@ -44,7 +53,10 @@ export class Lobby {
     this.env = env;
     // In-memory only. After hibernation these rebuild from socket attachments.
     this.rate = new Map();       // sessionId -> [timestamps]
-    this.recent = new Map();     // chatId -> [{from, text, ts}]
+    this.reactRate = new Map();  // sessionId -> [timestamps]
+    // chatId -> [{id, from, fromId, text, ts, quote, reactions}]
+    // reactions: { sessionId: emoji } (internal only, never sent as-is)
+    this.recent = new Map();
     this.strikes = new Map();    // sessionId -> abuse strike count
   }
 
@@ -232,6 +244,7 @@ export class Lobby {
     switch (msg.type) {
       case "join": return this.onJoin(entry, msg);
       case "message": return this.onMessage(entry, msg);
+      case "react": return this.onReact(entry, msg);
       case "typing": return this.onTyping(entry, msg);
       case "next": return this.onNext(entry);
       case "end": return this.onEnd(entry);
@@ -303,13 +316,80 @@ export class Lobby {
       this.endChat(entry, { notifyPartner: false });
       return send(entry.ws, { type: "partner_left" });
     }
-    // Keep a short in-memory tail only so a report can attach context.
+    // Reply: the client sends only the id of the message it answers.
+    // The quote itself is built here from the stored, already-filtered
+    // original, so quoted text can never bypass the safety filter.
     const tail = this.recent.get(entry.s.chatId) || [];
-    tail.push({ from: `${entry.s.department}/${entry.s.semester}`, text, ts: now });
-    this.recent.set(entry.s.chatId, tail.slice(-REPORT_SNAPSHOT_MESSAGES));
+    let quote = null;
+    if (msg.replyTo !== undefined && msg.replyTo !== null) {
+      const original = typeof msg.replyTo === "string"
+        ? tail.find((m) => m.id === msg.replyTo)
+        : null;
+      if (!original) {
+        return send(entry.ws, {
+          type: "warning",
+          message: "যে মেসেজের উত্তর দিচ্ছিলে, সেটা আর পাওয়া যাচ্ছে না। উত্তর ছাড়া আবার পাঠাও।",
+        });
+      }
+      quote = {
+        id: original.id,
+        fromId: original.fromId,
+        text: original.text.length > QUOTE_MAX_LENGTH
+          ? original.text.slice(0, QUOTE_MAX_LENGTH) + "…"
+          : original.text,
+      };
+    }
 
-    send(partner.ws, { type: "message", text, ts: now });
-    send(entry.ws, { type: "sent", ts: now });
+    const record = {
+      id: crypto.randomUUID(),
+      from: `${entry.s.department}/${entry.s.semester}`,
+      fromId: entry.s.id,
+      text,
+      ts: now,
+      quote,
+      reactions: {},
+    };
+    tail.push(record);
+    this.recent.set(entry.s.chatId, tail.slice(-RECENT_MESSAGES_KEPT));
+
+    // Quote sender label is relative: each side sees "fromSelf" for its
+    // own messages, so the UI can label তুমি / সঙ্গী correctly.
+    const quoteFor = (viewerId) => quote && {
+      id: quote.id,
+      text: quote.text,
+      fromSelf: quote.fromId === viewerId,
+    };
+    send(partner.ws, { type: "message", id: record.id, text, ts: now, quote: quoteFor(partner.s.id) });
+    send(entry.ws, { type: "sent", id: record.id, ts: now, quote: quoteFor(entry.s.id) });
+  }
+
+  onReact(entry, msg) {
+    if (entry.s.state !== "chatting" || !entry.s.partnerId) return;
+    if (!ALLOWED_REACTIONS.includes(msg.reaction)) return;
+    const tail = this.recent.get(entry.s.chatId) || [];
+    const target = typeof msg.messageId === "string"
+      ? tail.find((m) => m.id === msg.messageId)
+      : null;
+    if (!target) return;
+    const partner = this.sessions().get(entry.s.partnerId);
+    if (!partner) return;
+
+    const now = Date.now();
+    const stamps = (this.reactRate.get(entry.s.id) || [])
+      .filter((t) => now - t < REACTION_RATE_WINDOW_MS);
+    if (stamps.length >= REACTION_RATE_COUNT) return;
+    stamps.push(now);
+    this.reactRate.set(entry.s.id, stamps);
+
+    // Same reaction again removes it; a different one replaces it.
+    if (target.reactions[entry.s.id] === msg.reaction) {
+      delete target.reactions[entry.s.id];
+    } else {
+      target.reactions[entry.s.id] = msg.reaction;
+    }
+    const current = target.reactions[entry.s.id] || null;
+    send(entry.ws, { type: "reaction", messageId: target.id, reaction: current, fromSelf: true });
+    send(partner.ws, { type: "reaction", messageId: target.id, reaction: current, fromSelf: false });
   }
 
   onTyping(entry, msg) {
@@ -344,7 +424,17 @@ export class Lobby {
         reportedSemester: partner.s.semester,
         reporterDepartment: entry.s.department,
         reporterSemester: entry.s.semester,
-        messages: this.recent.get(entry.s.chatId) || [],
+        // Last messages with reply context and reactions, stripped of
+        // internal session ids so the snapshot holds no identity.
+        messages: (this.recent.get(entry.s.chatId) || [])
+          .slice(-REPORT_SNAPSHOT_MESSAGES)
+          .map((m) => ({
+            from: m.from,
+            text: m.text,
+            ts: m.ts,
+            quote: m.quote ? { text: m.quote.text } : null,
+            reactions: Object.values(m.reactions || {}),
+          })),
         createdAt: Date.now(),
         expiresAt: Date.now() + REPORT_RETENTION_MS,
       };
@@ -390,6 +480,7 @@ export class Lobby {
     const entry = { ws, s: session };
     if (session.state === "chatting") this.endChat(entry);
     this.rate.delete(session.id);
+    this.reactRate.delete(session.id);
     this.strikes.delete(session.id);
     this.broadcastCounts();
   }
