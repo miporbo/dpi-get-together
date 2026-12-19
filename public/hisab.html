@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>দুজন DPIan — হিসাব (শুধু আমার জন্য)</title>
+<style>
+  :root{--paper:#f6ecd9;--sheet:#fffaf0;--ink:#2b2118;--muted:#6d5b49;--brick:#9a3324;--navy:#1d3557;--mustard:#e3a72f;--line:#d8c9a8}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);
+    font-family:"Hind Siliguri","Noto Sans Bengali",system-ui,sans-serif;
+    background-image:linear-gradient(rgba(29,53,87,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(29,53,87,.07) 1px,transparent 1px);
+    background-size:26px 26px}
+  .wrap{max-width:760px;margin:0 auto;padding:20px 14px 48px}
+  h1{font-size:26px;margin:8px 0 2px}
+  h1 .dpi{font-family:ui-monospace,Consolas,monospace;color:var(--brick);letter-spacing:.5px}
+  h1 .an{color:var(--navy)}
+  .sub{color:var(--muted);margin:0 0 18px}
+  .card{background:var(--sheet);border:2px solid var(--ink);border-radius:14px;
+    box-shadow:5px 5px 0 rgba(43,33,24,.18);padding:16px;margin:0 0 18px}
+  h2{font-size:19px;margin:0 0 12px;color:var(--navy)}
+  label{display:block;font-weight:700;margin-bottom:6px}
+  input{width:100%;font-size:16px;padding:12px;border:2px solid var(--ink);
+    border-radius:10px;background:#fff;color:var(--ink);font-family:inherit}
+  button{margin-top:12px;width:100%;min-height:48px;font-size:17px;font-weight:700;
+    font-family:inherit;background:var(--brick);color:#fff;border:2px solid var(--ink);
+    border-radius:10px;box-shadow:4px 4px 0 rgba(43,33,24,.25);cursor:pointer}
+  .err{color:var(--brick);font-weight:700;margin-top:10px;min-height:22px}
+  .now{display:flex;gap:12px;flex-wrap:wrap}
+  .now div{flex:1;min-width:130px;text-align:center;border:2px dashed var(--line);
+    border-radius:12px;padding:12px 6px}
+  .now b{display:block;font-size:34px;color:var(--brick)}
+  .tablewrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:15px;min-width:430px}
+  th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--line)}
+  th:first-child,td:first-child{text-align:left}
+  th{color:var(--navy)}
+  .bar-row{display:flex;align-items:center;gap:8px;margin:7px 0;font-size:15px}
+  .bar-row .name{width:150px;flex:none}
+  .bar{height:18px;background:var(--mustard);border:1.5px solid var(--ink);
+    border-radius:5px;min-width:2px}
+  .bar-row .num{font-weight:700}
+  .note{color:var(--muted);font-size:14px}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>দুজন <span class="dpi">DPI</span><span class="an">an</span> — হিসাব</h1>
+  <p class="sub">শুধু তোমার জন্য। এখানে শুধু সংখ্যা থাকে, কারো নাম বা পরিচয় নয়।</p>
+
+  <div class="card" id="loginCard">
+    <label for="key">গোপন চাবি (ADMIN_KEY)</label>
+    <input id="key" type="password" autocomplete="off" placeholder="চাবিটা এখানে বসাও">
+    <button id="go" type="button">হিসাব দেখো</button>
+    <div class="err" id="err"></div>
+    <p class="note">চাবিটা এই ব্রাউজার ট্যাবেই থাকে, ট্যাব বন্ধ করলেই মুছে যায়। কারো সাথে শেয়ার করো না।</p>
+  </div>
+
+  <div id="data" class="hidden">
+    <div class="card">
+      <h2>এই মুহূর্তে</h2>
+      <div class="now">
+        <div><b id="online">–</b>জন অনলাইনে</div>
+        <div><b id="waiting">–</b>জন সঙ্গীর অপেক্ষায়</div>
+      </div>
+      <button id="refresh" type="button">আবার দেখো</button>
+    </div>
+
+    <div class="card">
+      <h2>আজ প্রতি ঘণ্টায় (<span id="today"></span>)</h2>
+      <div class="tablewrap"><table>
+        <thead><tr><th>সময়</th><th>ঢুকেছে</th><th>জোড়া</th><th>মেসেজ</th><th>রিপোর্ট</th><th>সর্বোচ্চ অনলাইন</th></tr></thead>
+        <tbody id="hourly"></tbody>
+      </table></div>
+    </div>
+
+    <div class="card">
+      <h2>শেষ ৭ দিন</h2>
+      <div class="tablewrap"><table>
+        <thead><tr><th>তারিখ</th><th>ঢুকেছে</th><th>জোড়া</th><th>মেসেজ</th><th>রিপোর্ট</th><th>সর্বোচ্চ অনলাইন</th></tr></thead>
+        <tbody id="weekly"></tbody>
+      </table></div>
+    </div>
+
+    <div class="card">
+      <h2>কোন ডিপার্টমেন্ট থেকে কতজন ঢুকেছে (আজ)</h2>
+      <div id="deptToday"></div>
+      <h2 style="margin-top:20px">শেষ ৭ দিনে</h2>
+      <div id="deptWeek"></div>
+    </div>
+    <p class="note">সময় ঢাকার সময় অনুযায়ী। হিসাব ৯০ দিন পর্যন্ত থাকে।</p>
+  </div>
+</div>
+
+<script>
+const API_BASE = location.hostname.endsWith(".pages.dev")
+  ? "https://dpi-get-together.miporbo.workers.dev" : "";
+const DEPT_BN = {
+  computer:"কম্পিউটার", electrical:"ইলেকট্রিক্যাল", electronics:"ইলেকট্রনিক্স",
+  civil:"সিভিল", mechanical:"মেকানিক্যাল", architecture:"আর্কিটেকচার",
+  automobile:"অটোমোবাইল", power:"পাওয়ার", chemical:"কেমিক্যাল",
+  food:"ফুড", environmental:"এনভায়রনমেন্টাল", refrigeration:"রেফ্রিজারেশন ও এয়ার কন্ডিশনিং"
+};
+const bn = (n) => Number(n || 0).toLocaleString("bn-BD");
+const $ = (id) => document.getElementById(id);
+
+function hourLabel(h) {
+  const names = ["রাত ১২টা","রাত ১টা","রাত ২টা","রাত ৩টা","ভোর ৪টা","ভোর ৫টা",
+    "সকাল ৬টা","সকাল ৭টা","সকাল ৮টা","সকাল ৯টা","সকাল ১০টা","সকাল ১১টা",
+    "দুপুর ১২টা","দুপুর ১টা","দুপুর ২টা","বিকাল ৩টা","বিকাল ৪টা","বিকাল ৫টা",
+    "সন্ধ্যা ৬টা","সন্ধ্যা ৭টা","রাত ৮টা","রাত ৯টা","রাত ১০টা","রাত ১১টা"];
+  return names[h] || h;
+}
+function rows(el, list, first) {
+  el.innerHTML = list.map((r) =>
+    "<tr><td>" + first(r) + "</td><td>" + bn(r.joins) + "</td><td>" + bn(r.matches) + "</td>" +
+    "<td>" + bn(r.messages) + "</td><td>" + bn(r.reports) + "</td><td>" + bn(r.peak) + "</td></tr>"
+  ).join("");
+}
+function deptBars(el, counts) {
+  const entries = Object.entries(counts || {}).sort((a, b) => b[1] - a[1]);
+  if (!entries.length) { el.innerHTML = '<p class="note">এখনো হিসাব জমেনি।</p>'; return; }
+  const max = Math.max(...entries.map((e) => e[1]), 1);
+  el.innerHTML = entries.map(([dept, n]) =>
+    '<div class="bar-row"><span class="name">' + (DEPT_BN[dept] || dept) + "</span>" +
+    '<span class="bar" style="width:' + Math.max(2, Math.round(n / max * 55)) + '%"></span>' +
+    '<span class="num">' + bn(n) + "</span></div>"
+  ).join("");
+}
+async function load(key) {
+  $("err").textContent = "";
+  let r;
+  try {
+    r = await fetch(API_BASE + "/api/admin/stats", {
+      cache: "no-store", headers: { "x-admin-key": key }
+    });
+  } catch { $("err").textContent = "সার্ভারে পৌঁছানো যাচ্ছে না। ইন্টারনেট দেখে আবার চেষ্টা করো।"; return; }
+  if (!r.ok) {
+    $("err").textContent = "চাবিটা মিলছে না, অথবা সার্ভারে চাবি বসানো হয়নি।";
+    sessionStorage.removeItem("hisabKey");
+    return;
+  }
+  const d = await r.json();
+  sessionStorage.setItem("hisabKey", key);
+  $("loginCard").classList.add("hidden");
+  $("data").classList.remove("hidden");
+  $("online").textContent = bn(d.current.online);
+  $("waiting").textContent = bn(d.current.waiting);
+  $("today").textContent = d.today;
+  rows($("hourly"), d.todayHourly, (r) => hourLabel(r.hour));
+  rows($("weekly"), d.last7Days, (r) => r.date);
+  deptBars($("deptToday"), d.departmentsToday);
+  deptBars($("deptWeek"), d.departments7d);
+}
+$("go").addEventListener("click", () => load($("key").value.trim()));
+$("key").addEventListener("keydown", (e) => { if (e.key === "Enter") load($("key").value.trim()); });
+$("refresh").addEventListener("click", () => load(sessionStorage.getItem("hisabKey") || ""));
+const saved = sessionStorage.getItem("hisabKey");
+if (saved) load(saved);
+</script>
+</body>
+</html>

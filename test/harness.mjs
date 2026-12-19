@@ -1,7 +1,7 @@
 // Local harness: simulates Cloudflare's Durable Object socket/storage APIs
 // in plain Node and drives several fake students through the real Lobby code.
 // Run: node test/harness.mjs
-import { Lobby } from "../src/worker.js";
+import { Lobby, dhakaParts } from "../src/worker.js";
 import { checkMessage } from "../src/filter.js";
 
 let passed = 0, failed = 0;
@@ -291,6 +291,83 @@ check("filter: semester talk ok", checkMessage("3rd semester e lab onek chap").o
   check("report: snapshot has reactions, no identity",
     snap.messages.some((m) => m.reactions.includes("👍")) &&
     !JSON.stringify(snap).includes("hash-"));
+}
+
+// ---------- private analytics ----------
+{
+  // Dhaka bucket: 2026-12-19T15:30Z = 21:30 Dhaka same day
+  const parts = dhakaParts(Date.UTC(2026, 11, 19, 15, 30));
+  check("analytics: Dhaka hour bucket", parts.date === "2026-12-19" && parts.hour === 21 && parts.hourKey === "2026-12-19T21");
+  const parts2 = dhakaParts(Date.UTC(2026, 11, 19, 19, 0)); // 01:00 Dhaka next day
+  check("analytics: Dhaka date rolls over", parts2.date === "2026-12-20" && parts2.hour === 1);
+
+  const ctx = new MockCtx();
+  const lobby = new Lobby(ctx, { ADMIN_KEY: "test-secret" });
+  const a = connect(lobby, "hash-a");
+  const b = connect(lobby, "hash-b");
+  await join(lobby, a, "computer", 3);
+  await join(lobby, b, "electrical", 5);   // match
+  await say(lobby, a, { type: "message", text: "হাই" });
+  await say(lobby, b, { type: "message", text: "হ্যালো" });
+  await say(lobby, a, { type: "message", text: "amar number 01712345678" }); // filtered, not counted
+  await say(lobby, a, { type: "report", reason: "other" });
+
+  // Gate: no key / wrong key / unset secret all 404
+  check("analytics: no key -> 404",
+    (await lobby.fetch(new Request("https://x.test/api/admin/stats"))).status === 404);
+  check("analytics: wrong key -> 404",
+    (await lobby.fetch(new Request("https://x.test/api/admin/stats", { headers: { "x-admin-key": "nope" } }))).status === 404);
+  const noSecret = new Lobby(new MockCtx(), {});
+  check("analytics: disabled when secret unset",
+    (await noSecret.fetch(new Request("https://x.test/api/admin/stats", { headers: { "x-admin-key": "x" } }))).status === 404);
+  check("analytics: CORS preflight ok",
+    (await lobby.fetch(new Request("https://x.test/api/admin/stats", { method: "OPTIONS" }))).status === 204);
+
+  const res = await lobby.fetch(new Request("https://x.test/api/admin/stats", {
+    headers: { "x-admin-key": "test-secret" },
+  }));
+  const d = await res.json();
+  check("analytics: correct key returns stats", res.status === 200 && d.timezone === "Asia/Dhaka");
+  const todayRow = d.last7Days[d.last7Days.length - 1];
+  check("analytics: joins/matches/messages/reports counted",
+    todayRow.joins === 2 && todayRow.matches === 1 && todayRow.messages === 2 && todayRow.reports === 1);
+  check("analytics: peak online recorded", todayRow.peak === 2);
+  check("analytics: hourly table has 24 rows", d.todayHourly.length === 24);
+  check("analytics: department joins today",
+    d.departmentsToday.computer === 1 && d.departmentsToday.electrical === 1);
+  check("analytics: department joins 7d",
+    d.departments7d.computer === 1 && d.departments7d.electrical === 1);
+  check("analytics: no identity in stats payload",
+    !JSON.stringify(d).includes("hash-") && !JSON.stringify(d).includes("হাই"));
+
+  // ?key= also works
+  check("analytics: query key works",
+    (await lobby.fetch(new Request("https://x.test/api/admin/stats?key=test-secret"))).status === 200);
+
+  // Stored with 90-day expiry; alarm cleans expired stats keys
+  const hourKeys = [...ctx.storage.map.keys()].filter((k) => k.startsWith("stats:hour:"));
+  check("analytics: stored under stats:hour key with expiry",
+    hourKeys.length === 1 && ctx.storage.map.get(hourKeys[0]).expiresAt > Date.now() + 89 * 24 * 3600 * 1000);
+  await ctx.storage.put("stats:hour:2020-01-01T00", { joins: 5, expiresAt: Date.now() - 1000 });
+  await ctx.storage.put("stats:dept:2020-01-01", { departments: {}, expiresAt: Date.now() - 1000 });
+  await lobby.alarm();
+  check("analytics: alarm deletes expired stats, keeps fresh",
+    !ctx.storage.map.has("stats:hour:2020-01-01T00") &&
+    !ctx.storage.map.has("stats:dept:2020-01-01") &&
+    ctx.storage.map.has(hourKeys[0]));
+
+  // Counting failure must not break chat
+  const ctx2 = new MockCtx();
+  ctx2.storage.put = async () => { throw new Error("storage down"); };
+  const lobby2 = new Lobby(ctx2, { ADMIN_KEY: "k" });
+  const c = connect(lobby2, "hash-c");
+  const e = connect(lobby2, "hash-e");
+  await join(lobby2, c, "civil", 2);
+  await join(lobby2, e, "food", 4);
+  e.clear();
+  await say(lobby2, c, { type: "message", text: "আড্ডা চলছে" });
+  check("analytics: chat works even if counting storage fails",
+    e.last("message")?.text === "আড্ডা চলছে");
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

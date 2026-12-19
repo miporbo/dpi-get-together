@@ -36,6 +36,25 @@ const QUOTE_MAX_LENGTH = 120;
 export const ALLOWED_REACTIONS = ["❤️", "😂", "👍", "😮", "😢"];
 const REACTION_RATE_COUNT = 30;       // reactions…
 const REACTION_RATE_WINDOW_MS = 10_000; // …per 10 seconds
+// Private analytics: anonymous counts only (no identity, IP or message
+// content), bucketed by Dhaka-time hour, kept 90 days, owner-only view.
+const STATS_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+const STATS_FLUSH_MS = 15_000;       // batch storage writes
+const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000; // Asia/Dhaka = UTC+6, no DST
+
+// Dhaka wall-clock parts for a timestamp: {date:"2026-12-19", hour:21,
+// hourKey:"2026-12-19T21"}.
+export function dhakaParts(ts = Date.now()) {
+  const d = new Date(ts + DHAKA_OFFSET_MS);
+  const pad = (n) => String(n).padStart(2, "0");
+  const date = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+  const hour = d.getUTCHours();
+  return { date, hour, hourKey: `${date}T${pad(hour)}` };
+}
+function dhakaDateMinus(days, ts = Date.now()) {
+  return dhakaParts(ts - days * 24 * 60 * 60 * 1000).date;
+}
+const emptyHour = () => ({ joins: 0, matches: 0, messages: 0, reports: 0, peak: 0 });
 
 function send(ws, obj) {
   try { ws.send(JSON.stringify(obj)); } catch { /* socket already gone */ }
@@ -58,6 +77,141 @@ export class Lobby {
     // reactions: { sessionId: emoji } (internal only, never sent as-is)
     this.recent = new Map();
     this.strikes = new Map();    // sessionId -> abuse strike count
+    // Analytics pending counters, flushed to storage in batches.
+    this.statsPending = new Map(); // hourKey -> counters
+    this.deptPending = new Map();  // date -> {department: joins}
+    this.statsTimer = null;
+    this.statsFlushing = null;
+  }
+
+  // ---- private analytics (anonymous counts only) -----------------------
+  // Never throws: counting must not break chat.
+  bump(field, department = null) {
+    try {
+      const { date, hourKey } = dhakaParts();
+      const h = this.statsPending.get(hourKey) || emptyHour();
+      if (field) h[field] = (h[field] || 0) + 1;
+      h.peak = Math.max(h.peak || 0, this.counts().online);
+      this.statsPending.set(hourKey, h);
+      if (department && DEPARTMENTS.includes(department)) {
+        const d = this.deptPending.get(date) || {};
+        d[department] = (d[department] || 0) + 1;
+        this.deptPending.set(date, d);
+      }
+      this.scheduleStatsFlush();
+    } catch { /* analytics is best-effort */ }
+  }
+
+  scheduleStatsFlush() {
+    if (this.statsTimer) return;
+    try {
+      this.statsTimer = setTimeout(() => {
+        this.statsTimer = null;
+        const p = this.flushStats().catch(() => {});
+        try { this.ctx.waitUntil?.(p); } catch { /* ignore */ }
+      }, STATS_FLUSH_MS);
+      this.statsTimer.unref?.();
+    } catch { /* ignore */ }
+  }
+
+  async flushStats() {
+    if (this.statsFlushing) return this.statsFlushing;
+    const hours = this.statsPending, depts = this.deptPending;
+    if (!hours.size && !depts.size) return;
+    this.statsPending = new Map();
+    this.deptPending = new Map();
+    this.statsFlushing = (async () => {
+      try {
+        for (const [hourKey, add] of hours) {
+          const key = `stats:hour:${hourKey}`;
+          const prev = (await this.ctx.storage.get(key)) || emptyHour();
+          const merged = emptyHour();
+          for (const f of ["joins", "matches", "messages", "reports"]) {
+            merged[f] = (prev[f] || 0) + (add[f] || 0);
+          }
+          merged.peak = Math.max(prev.peak || 0, add.peak || 0);
+          merged.expiresAt = Date.now() + STATS_RETENTION_MS;
+          await this.ctx.storage.put(key, merged);
+        }
+        for (const [date, add] of depts) {
+          const key = `stats:dept:${date}`;
+          const prev = (await this.ctx.storage.get(key)) || {};
+          const merged = { departments: { ...(prev.departments || {}) } };
+          for (const [dept, n] of Object.entries(add)) {
+            merged.departments[dept] = (merged.departments[dept] || 0) + n;
+          }
+          merged.expiresAt = Date.now() + STATS_RETENTION_MS;
+          await this.ctx.storage.put(key, merged);
+        }
+        // Daily cleanup alarm; alarm() reschedules to the next expiry.
+        try { await this.ctx.storage.setAlarm(Date.now() + 24 * 60 * 60 * 1000); } catch { /* ignore */ }
+      } catch {
+        // Put counters back so a later flush can retry; chat unaffected.
+        for (const [k, v] of hours) {
+          const cur = this.statsPending.get(k) || emptyHour();
+          for (const f of ["joins", "matches", "messages", "reports"]) cur[f] += v[f] || 0;
+          cur.peak = Math.max(cur.peak, v.peak || 0);
+          this.statsPending.set(k, cur);
+        }
+        for (const [k, v] of depts) {
+          const cur = this.deptPending.get(k) || {};
+          for (const [dept, n] of Object.entries(v)) cur[dept] = (cur[dept] || 0) + n;
+          this.deptPending.set(k, cur);
+        }
+      } finally {
+        this.statsFlushing = null;
+      }
+    })();
+    return this.statsFlushing;
+  }
+
+  async adminStats() {
+    await this.flushStats().catch(() => {});
+    const today = dhakaParts().date;
+    const hourRows = await this.ctx.storage.list({ prefix: "stats:hour:" });
+    const deptRows = await this.ctx.storage.list({ prefix: "stats:dept:" });
+    const byHour = new Map(), byDate = new Map();
+    for (const [key, v] of hourRows) {
+      const hourKey = key.slice("stats:hour:".length);
+      byHour.set(hourKey, v);
+      const date = hourKey.slice(0, 10);
+      const tot = byDate.get(date) || emptyHour();
+      for (const f of ["joins", "matches", "messages", "reports"]) tot[f] += v[f] || 0;
+      tot.peak = Math.max(tot.peak, v.peak || 0);
+      byDate.set(date, tot);
+    }
+    const pad = (n) => String(n).padStart(2, "0");
+    const todayHourly = Array.from({ length: 24 }, (_, hour) => ({
+      hour,
+      ...(byHour.get(`${today}T${pad(hour)}`) || emptyHour()),
+      expiresAt: undefined,
+    })).map(({ expiresAt, ...rest }) => rest);
+    const last7Days = Array.from({ length: 7 }, (_, i) => {
+      const date = dhakaDateMinus(6 - i);
+      const { expiresAt, ...tot } = byDate.get(date) || emptyHour();
+      return { date, ...tot };
+    });
+    const deptFor = (dates) => {
+      const out = {};
+      for (const date of dates) {
+        const row = deptRows.get(`stats:dept:${date}`);
+        for (const [dept, n] of Object.entries(row?.departments || {})) {
+          out[dept] = (out[dept] || 0) + n;
+        }
+      }
+      return out;
+    };
+    const weekDates = last7Days.map((d) => d.date);
+    return {
+      timezone: "Asia/Dhaka",
+      generatedAt: Date.now(),
+      current: this.counts(),
+      today,
+      todayHourly,
+      last7Days,
+      departmentsToday: deptFor([today]),
+      departments7d: deptFor(weekDates),
+    };
   }
 
   // ---- session helpers -------------------------------------------------
@@ -112,6 +266,25 @@ export class Lobby {
       const all = await this.ctx.storage.list({ prefix: "report:" });
       const reports = [...all.values()].sort((a, b) => b.createdAt - a.createdAt);
       return Response.json({ reports }, { headers: { "cache-control": "no-store" } });
+    }
+    // Private analytics for the owner only. Same ADMIN_KEY gate as
+    // reports; disabled (404) unless the secret is set. CORS is open
+    // because the key itself is the protection and hisab.html is served
+    // from pages.dev while this API lives on workers.dev.
+    if (url.pathname === "/api/admin/stats") {
+      const cors = {
+        "access-control-allow-origin": "*",
+        "access-control-allow-headers": "x-admin-key",
+        "access-control-allow-methods": "GET, OPTIONS",
+      };
+      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+      const key = request.headers.get("x-admin-key") || url.searchParams.get("key");
+      if (!this.env.ADMIN_KEY || key !== this.env.ADMIN_KEY) {
+        return new Response("Not found", { status: 404, headers: cors });
+      }
+      return Response.json(await this.adminStats(), {
+        headers: { "cache-control": "no-store", ...cors },
+      });
     }
     if (request.headers.get("Upgrade") !== "websocket") {
       return new Response("Expected WebSocket", { status: 426 });
@@ -187,6 +360,7 @@ export class Lobby {
       });
     }
     this.recent.set(chatId, []);
+    this.bump("matches");
     this.broadcastCounts();
   }
 
@@ -214,6 +388,7 @@ export class Lobby {
     entry.s.state = "waiting";
     entry.s.joinedAt = Date.now();
     this.save(entry.ws, entry.s);
+    this.bump("joins", entry.s.department);
     const matched = await this.tryMatch(entry);
     if (!matched) {
       send(entry.ws, { type: "searching", ...this.counts() });
@@ -361,6 +536,7 @@ export class Lobby {
     };
     send(partner.ws, { type: "message", id: record.id, text, ts: now, quote: quoteFor(partner.s.id) });
     send(entry.ws, { type: "sent", id: record.id, ts: now, quote: quoteFor(entry.s.id) });
+    this.bump("messages");
   }
 
   onReact(entry, msg) {
@@ -417,6 +593,7 @@ export class Lobby {
   async onReport(entry, msg) {
     const partner = entry.s.partnerId ? this.sessions().get(entry.s.partnerId) : null;
     const reason = ["abuse", "personal", "spam", "other"].includes(msg.reason) ? msg.reason : "other";
+    if (partner) this.bump("reports");
     if (partner) {
       const snapshot = {
         reason,
@@ -491,6 +668,7 @@ export class Lobby {
 
   // Delete expired reports, blocks, bans and report counters.
   async alarm() {
+    await this.flushStats().catch(() => {});
     const now = Date.now();
     const all = await this.ctx.storage.list();
     let nextExpiry = Infinity;
