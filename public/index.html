@@ -71,6 +71,8 @@ img,svg{max-width:100%}
 h1,h2,p,li,.bubble,.sys,.warn{overflow-wrap:break-word}
 :focus-visible{outline:3px solid var(--mustard);outline-offset:2px;border-radius:4px}
 header{display:flex;align-items:center;justify-content:space-between;padding:8px 2px 16px}
+.logo .dpi{font-family:ui-monospace,"Cascadia Mono",Consolas,"Liberation Mono",monospace;font-weight:700;color:var(--brick);letter-spacing:.5px}
+.logo .an{color:var(--navy)}
 .logo{display:flex;align-items:center;gap:11px;font-weight:700;font-size:19px;letter-spacing:.2px}
 .logo .mark{width:44px;height:44px;flex:none;background:var(--sheet);border:2px solid var(--line-strong);border-radius:10px 14px 10px 4px;box-shadow:3px 3px 0 rgba(43,33,24,.18);display:grid;place-items:center;transform:rotate(-2deg)}
 .logo .mark svg{width:32px;height:32px}
@@ -329,7 +331,7 @@ body.dark .send-btn{background:var(--mustard);color:#1d130c}
   <header>
     <div class="logo">
       <span class="mark"><svg aria-hidden="true"><use href="#dpi-mark"/></svg></span>
-      <span>দুজন DPIan<small>ঢাকা পলিটেকনিকের নিজেদের আড্ডা</small></span>
+      <span>দুজন <span class="dpi">DPI</span><span class="an">an</span><small>ঢাকা পলিটেকনিকের নিজেদের আড্ডা</small></span>
     </div>
     <button class="icon-btn" id="darkToggle" aria-label="ডার্ক মোড">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>
@@ -343,12 +345,12 @@ body.dark .send-btn{background:var(--mustard);color:#1d130c}
       <p class="tagline">একই ক্যাম্পাসে পড়ি, তবু কতজনকে চিনিই না। নাম-পরিচয় ছাড়া ঢাকা পলিটেকনিকেরই একজন অচেনা সহপাঠীর সাথে কথা বলো, শুধু ডিপার্টমেন্ট আর সেমিস্টারটা জানা যাবে।</p>
       <p class="online"><span class="dot"></span>এখন অনলাইনে আছে <b id="onlineCount">—</b> জন</p>
       <div class="adda-time">আড্ডার সময় ঠিক করা আছে: <b>প্রতিদিন রাত ৯টা–১১টা</b><br>ওই দুই ঘণ্টায় এলে সঙ্গী পাওয়া সহজ, অন্য সময়ে ফাঁকা থাকতে পারে।</div>
-      <button class="btn" id="startBtn">আড্ডা শুরু করুন</button>
+      <button class="btn" id="startBtn">আড্ডা শুরু করো</button>
       <ul class="trust">
         <li><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M20 6L9 17l-5-5"/></svg></span>অ্যাকাউন্ট খুলতে হবে না, নাম-ছবিও না</li>
         <li><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M20 6L9 17l-5-5"/></svg></span>ওপাশের জন শুধু তোমার ডিপার্টমেন্ট আর সেমিস্টার দেখবে</li>
         <li><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M20 6L9 17l-5-5"/></svg></span>কথা না জমলে পরের জন, এক চাপেই</li>
-        <li><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M20 6L9 17l-5-5"/></svg></span>আড্ডা শেষ মানেই চ্যাট মুছে গেছে, জমা থাকে না</li>
+        <li><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M20 6L9 17l-5-5"/></svg></span>আড্ডা শেষ হলেই চ্যাট মুছে যায়, জমা থাকে না</li>
       </ul>
       <div class="example">
         <h2>খাতার পাতায় যেমন আড্ডা হতে পারে</h2>
@@ -414,7 +416,7 @@ body.dark .send-btn{background:var(--mustard);color:#1d130c}
         <input type="checkbox" id="agreeBox">
         <span>আমি ঢাকা পলিটেকনিক ইনস্টিটিউটের ছাত্র, আর উপরের নিয়মগুলো মেনে চলব।</span>
       </label>
-      <button class="btn" id="joinBtn" disabled>আড্ডা শুরু করুন</button>
+      <button class="btn" id="joinBtn" disabled>আড্ডা শুরু করো</button>
     </div>
   </section>
 
@@ -425,9 +427,9 @@ body.dark .send-btn{background:var(--mustard);color:#1d130c}
       <p class="sub" id="searchSub">আরেকজন ছাত্র এলেই দুজনকে জুড়ে দেবো।</p>
       <p class="online"><span class="dot"></span>এখন অনলাইনে আছে <b id="onlineCount2">—</b> জন</p>
       <div style="height:18px"></div>
-      <button class="btn ghost" id="retryBtn" style="display:none">আবার খুঁজুন</button>
+      <button class="btn ghost" id="retryBtn" style="display:none">আবার খোঁজো</button>
       <div style="height:12px"></div>
-      <button class="btn ghost" id="cancelSearchBtn">থাক, বাতিল করুন</button>
+      <button class="btn ghost" id="cancelSearchBtn">থাক, বাতিল করো</button>
     </div>
   </section>
 
@@ -445,9 +447,9 @@ body.dark .send-btn{background:var(--mustard);color:#1d130c}
             <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
           </button>
           <div class="menu-pop" id="menuPop">
-            <button id="reportBtn" class="danger">রিপোর্ট করুন</button>
-            <button id="blockBtn" class="danger">ব্লক করুন</button>
-            <button id="endBtn">আড্ডা শেষ করুন</button>
+            <button id="reportBtn" class="danger">রিপোর্ট করো</button>
+            <button id="blockBtn" class="danger">ব্লক করো</button>
+            <button id="endBtn">আড্ডা শেষ করো</button>
           </div>
         </div>
       </div>
@@ -470,7 +472,7 @@ body.dark .send-btn{background:var(--mustard);color:#1d130c}
 
 <div class="sheet-back" id="reportBack">
   <div class="sheet">
-    <h2>রিপোর্ট করুন</h2>
+    <h2>রিপোর্ট করো</h2>
     <p>কী হয়েছে বেছে নাও। রিপোর্ট করলে এই আড্ডা এখানেই শেষ, আর ওই ছাত্রের সাথে তোমার আর জোড়া হবে না।</p>
     <div class="report-reasons">
       <label><input type="radio" name="reason" value="abuse" checked>খারাপ ভাষা বা খারাপ আচরণ</label>
@@ -565,11 +567,11 @@ setInterval(refreshCount, 15000);
 const SHEETS = {
   help: `<h2>সাহায্য</h2>
     <h3>আসলে এটা কীভাবে চলে?</h3>
-    <p>ডিপার্টমেন্ট আর সেমিস্টার বেছে নিয়মে রাজি হলেই, অপেক্ষায় থাকা আরেকজন ছাত্রের সাথে তোমাকে জুড়ে দেওয়া হবে। নাম-ছবি কেউ দেখতে পাবে না, শুধু ডিপার্টমেন্ট আর সেমিস্টার।</p>
+    <p>ডিপার্টমেন্ট আর সেমিস্টার বেছে নিয়ম মেনে নিলেই, অপেক্ষায় থাকা আরেকজন ছাত্রের সাথে তোমাকে জুড়ে দেওয়া হবে। নাম-ছবি কেউ দেখতে পাবে না, শুধু ডিপার্টমেন্ট আর সেমিস্টার।</p>
     <h3>অনেকক্ষণ ধরে সঙ্গী পাচ্ছি না কেন?</h3>
-    <p>জোড়া হতে হলে একই সময়ে আরেকজনকেও অনলাইনে থাকতে হয়। দিনের বেলা ক্লাস থাকে বলে মানুষ কম থাকে। রাত ৯টা থেকে ১১টার মধ্যে এলে সঙ্গী পাওয়া অনেক সহজ। বন্ধুদেরও ওই সময়ে আসতে বলো, তাহলে আড্ডা জমবে।</p>
+    <p>জোড়া হতে হলে একই সময়ে আরেকজনকেও অনলাইনে থাকতে হয়। দিনের বেলায় ক্লাস থাকে বলে মানুষ কম থাকে। রাত ৯টা থেকে ১১টার মধ্যে এলে সঙ্গী পাওয়া অনেক সহজ। বন্ধুদেরও ওই সময়ে আসতে বলো, তাহলে আড্ডা জমবে।</p>
     <h3>পরের জন চাপলে কী হবে?</h3>
-    <p>এই আড্ডা শেষ করে নতুন একজন সহপাঠী খুঁজে দেবে। একই মানুষের সাথে সাথে সাথে আবার জোড়া হবে না।</p>
+    <p>এই আড্ডা শেষ করে নতুন একজন সহপাঠী খুঁজে দেবে। একই মানুষের সাথে তখনই আবার জোড়া হবে না।</p>
     <h3>অ্যাকাউন্ট খুলতে হবে?</h3>
     <p>না, একদমই না। সাইনআপ, নাম, ছবি, নম্বর, কিছুই লাগে না।</p>`,
   safety: `<h2>নিরাপত্তা</h2>
@@ -603,7 +605,7 @@ const SHEETS = {
 document.querySelectorAll("[data-sheet]").forEach(b => {
   b.onclick = () => {
     $("sheetBox").innerHTML = SHEETS[b.dataset.sheet] +
-      '<button class="btn close" onclick="document.getElementById(\'sheetBack\').classList.remove(\'open\')">বন্ধ করুন</button>';
+      '<button class="btn close" onclick="document.getElementById(\'sheetBack\').classList.remove(\'open\')">বন্ধ করো</button>';
     $("sheetBack").classList.add("open");
   };
 });
@@ -750,7 +752,7 @@ function onServer(msg) {
     case "partner_left":
       inChat = false;
       $("typingLine").textContent = "";
-      addSys("সহপাঠী আড্ডা ছেড়ে গেছে। পরের জন চাপলে নতুন সঙ্গী খুঁজব।");
+      addSys("সহপাঠী আড্ডা ছেড়ে গেছে। পরের জন চাপলে নতুন সঙ্গী খুঁজবো।");
       break;
     case "ended":
       inChat = false;
